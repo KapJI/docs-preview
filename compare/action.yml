@@ -20,4 +20,6 @@ runs:
         OLD: ${{ inputs.old }}
         NEW: ${{ inputs.new }}
         SUMMARY: ${{ inputs.summary }}
-      run: uv run --locked --script "$GITHUB_ACTION_PATH/compare.py" --old "$OLD" --new "$NEW" --summary "$SUMMARY"
+      run: |
+        unset UV_PYTHON UV_EXCLUDE_NEWER
+        uv run --locked --script "$GITHUB_ACTION_PATH/compare.py" --old "$OLD" --new "$NEW" --summary "$SUMMARY"

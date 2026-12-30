@@ -4,6 +4,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -73,6 +74,7 @@ def write_digest(site, digest):
 def compare(old, new, summary):
     subprocess.run(
         ["uv", "run", "--locked", "--script", COMPARE, "--old", old, "--new", new, "--summary", summary],
+        env={k: v for k, v in os.environ.items() if k not in ("UV_PYTHON", "UV_EXCLUDE_NEWER")},
         check=True,
     )
     data = json.loads(summary.read_text(encoding="utf-8"))
@@ -101,7 +103,13 @@ def main(script, site):
             raise ValueError("Missing first parent. Set fetch-depth: 2 on actions/checkout.")
         # A local clone leaves no worktree registration in the caller's repository.
         subprocess.run(["git", "clone", "--quiet", "--shared", "--no-checkout", root, base], check=True)
-        subprocess.run(["git", "checkout", "--quiet", "--detach", parent], cwd=base, check=True)
+        # The local clone's origin may have only LFS pointers.
+        subprocess.run(
+            ["git", "checkout", "--quiet", "--detach", parent],
+            cwd=base,
+            env={**os.environ, "GIT_LFS_SKIP_SMUDGE": "1"},
+            check=True,
+        )
         # Git can report success even when a partial clone lacks blobs for the base.
         if subprocess.check_output(["git", "status", "--porcelain"], cwd=base):
             raise ValueError("Incomplete or modified base checkout. Use checkout without filter or sparse-checkout.")
@@ -112,7 +120,7 @@ def main(script, site):
         stage = "Comparing the sites"
         status = "marked" if compare(old, marked, summary) else "plain"
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
-        if isinstance(error, subprocess.CalledProcessError) and error.returncode < 0:
+        if isinstance(error, subprocess.CalledProcessError) and error.returncode in (-signal.SIGINT, -signal.SIGTERM):
             raise
         print(f"::warning title=Docs preview::{stage} failed. Using the unmarked site. See the preview step log.")
         print(error, file=sys.stderr)

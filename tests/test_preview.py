@@ -116,7 +116,40 @@ def test_plain_site_can_have_changes(checkout, old, new, removed, files):
     assert json.loads(Path(values["summary"]).read_text()) == {"pages": [], "removed": removed, "files": files}
 
 
-@pytest.mark.parametrize("old, depth", [("exit 1", 2), (BUILD, 1)])
+def test_uv_settings_apply_only_to_project_builds(checkout, monkeypatch):
+    monkeypatch.setenv("UV_PYTHON", "3.10")
+    monkeypatch.setenv("UV_EXCLUDE_NEWER", "2025-01-01")
+    build = 'test "$UV_PYTHON" = 3.10\ntest "$UV_EXCLUDE_NEWER" = 2025-01-01\n' + BUILD
+    checkout(build.replace("old", "new"), build)
+    assert preview()["status"] == "marked"
+
+
+def test_only_base_checkout_skips_lfs_downloads(checkout, monkeypatch, tmp_path):
+    monkeypatch.delenv("GIT_LFS_SKIP_SMUDGE", raising=False)
+    build = 'test -z "$GIT_LFS_SKIP_SMUDGE"\n' + BUILD
+    checkout(build.replace("old", "new"), build)
+    # Use a required smudge filter so the test runs without an LFS server.
+    attributes = tmp_path / "attributes"
+    attributes.write_text("version filter=download\n")
+    config = tmp_path / "gitconfig"
+    config.write_text(f"""[core]
+    attributesFile = "{attributes}"
+[filter "download"]
+    required = true
+    clean = cat
+    smudge = test "$GIT_LFS_SKIP_SMUDGE" = 1 && cat
+""")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
+    assert preview()["status"] == "marked"
+
+
+@pytest.mark.parametrize("signal", ["INT", "TERM"])
+def test_base_cancellation_stops_preview(checkout, signal):
+    checkout(BUILD, f"kill -{signal} $$")
+    preview(error=f"SIG{signal}")
+
+
+@pytest.mark.parametrize("old, depth", [("exit 1", 2), ("kill -KILL $$", 2), (BUILD, 1)])
 def test_missing_or_broken_base(checkout, old, depth):
     root = checkout(BUILD, old, depth)
     values = preview()

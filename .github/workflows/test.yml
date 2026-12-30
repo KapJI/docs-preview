@@ -27,6 +27,9 @@ jobs:
           echo '<html><head></head><body><article class="md-content__inner"><h1>Page</h1><p>One</p></article></body></html>' > old/index.html
           sed 's/One/Two/' old/index.html > new/index.html
       - uses: ./compare
+        env:
+          UV_PYTHON: "3.10"
+          UV_EXCLUDE_NEWER: "2025-01-01"
         with:
           old: old
           new: new
