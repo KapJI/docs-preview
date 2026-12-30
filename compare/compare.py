@@ -112,7 +112,8 @@ def key(element):
     for code in [e for e in element.iterdescendants("div", "pre") if is_code(e)]:
         if code.getparent() is not None:
             text = html.Element("code")
-            text.text = repr(key(code))
+            # Encoded, so that its spaces stay significant.
+            text.text = repr(key(code)).encode().hex()
             replace(code, text)
     # A new theme version can change the icon of every button.
     for button in element.xpath('.//a[contains(@class, "md-content__button")]'):
@@ -329,6 +330,9 @@ def line_diff(old, new):
             code.append(line)
     block = html.Element("div")
     block.set("class", "highlight docs-preview-code")
+    # The theme's copy button takes this instead of the removed and added lines.
+    copied = new.xpath("descendant-or-self::*/@data-copy")
+    block.set("data-copy", copied[0] if copied else code_text(new))
     if file_name(new):
         name = html.Element("span")
         name.set("class", "filename")
@@ -356,10 +360,12 @@ def compare_articles(old, new):
 
 
 def first(tree, path):
-    return next(iter(tree.xpath(path)), None)
+    return None if tree is None else next(iter(tree.xpath(path)), None)
 
 
 def title_of(tree):
+    if tree is None:
+        return ""
     heading = first(tree, f"{ARTICLE}//h1")
     if heading is None:
         return (tree.findtext(".//title") or "").strip()
@@ -367,10 +373,11 @@ def title_of(tree):
 
 
 def address(path):
-    return "/" + path.as_posix().removesuffix("index.html")
+    return "/" + (path.as_posix().removesuffix("index.html") if path.name == "index.html" else path.as_posix())
 
 
 def read(path):
+    """The page, or None if the file is empty."""
     return html.parse(path, html.HTMLParser(encoding="utf-8")).getroot()
 
 
@@ -385,15 +392,17 @@ def compare_sites(old_site, new_site):
     for path in sorted(path for path in new_files if path.suffix == ".html"):
         new = read(new_site / path)
         article = first(new, ARTICLE)
-        if article is None:
-            continue
         page = {"url": address(path), "title": title_of(new)}
         if path not in old_files:
-            pages.append(page | {"status": "added"})
+            if article is not None:
+                pages.append(page | {"status": "added"})
             continue
         old = read(old_site / path)
         old_article = first(old, ARTICLE)
-        if old_article is None:
+        if old_article is None or article is None:
+            # There is nothing to compare, but gaining or losing it is a change.
+            if old_article is not article:
+                pages.append(page | {"status": "changed"})
             continue
         changes = compare_articles(old_article, article)
         if changes is not None:

@@ -95,11 +95,35 @@ def test_marks_words_and_keeps_the_original(tmp_path):
 def test_marks_changed_lines_of_a_code_block(tmp_path):
     result = marked(
         tmp_path,
-        f"<p>Run:</p>{code('uv sync\nuv run old --flag  x\nls')}",
-        f"<p>Run:</p>{code('uv sync\nuv run new --flag  x\nls')}",
+        "<p>Run:</p>" + code("uv sync\nuv run old --flag  x\nls"),
+        "<p>Run:</p>" + code("uv sync\nuv run new --flag  x\nls"),
     )
+    assert 'data-copy="uv sync\nuv run new --flag  x\nls"' in result
     assert "<del>uv run old --flag  x\n</del><ins>uv run new --flag  x\n</ins>" in result
-    assert result.count("uv sync") == 1
+    assert plain(result).count("uv sync") == 1
+
+
+def test_marks_a_changed_indent(tmp_path):
+    result = marked(tmp_path, code("if x:\n    y"), code("if x:\n        y"))
+    assert "<del>    y\n</del><ins>        y\n</ins>" in result
+
+
+def test_keeps_the_name_of_a_page_that_ends_in_index(tmp_path):
+    summary = run(
+        tmp_path,
+        {"myindex.html": "<p>one</p>", "a.html": "<p>text</p>"},
+        {"myindex.html": "<p>two</p>", "a.html": "<p>text</p>"},
+    )
+    assert [page["url"] for page in summary["pages"]] == ["/myindex.html"]
+
+
+def test_accepts_an_empty_file(tmp_path):
+    for name in ("old", "new"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "empty.html").touch()
+        (tmp_path / name / "emptied.html").write_text(PAGE.format("<p>x</p>") if name == "old" else "")
+    summary = run(tmp_path, {}, {})
+    assert summary["pages"] == [{"url": "/emptied.html", "title": "", "status": "changed"}]
 
 
 def test_ignores_code_that_only_moved_down(tmp_path):

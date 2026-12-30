@@ -3,6 +3,7 @@
 .docs-preview-marked :is(del, .docs-preview-removed) { background: var(--docs-preview-del); text-decoration: line-through; }
 .docs-preview-marked :is(ins, del, .docs-preview-added, .docs-preview-removed) :is(code, pre) { background: none; }
 .docs-preview-marked :is(.docs-preview-link, .docs-preview-format) { outline: 2px dashed #2da44e; outline-offset: 2px; }
+.docs-preview-removed .md-code__nav { display: none; }
 .docs-preview-code code > * { display: block; }
 .docs-preview-current { box-shadow: -0.6rem 0 0 -0.4rem var(--md-accent-fg-color); }
 
