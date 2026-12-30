@@ -1,0 +1,34 @@
+name: Preview docs
+description: Build a pull request and its base, then prepare a Zensical site for preview.
+
+inputs:
+  build:
+    description: Executable build script relative to the repository root
+    required: true
+  site:
+    description: Directory the script builds, relative to the repository root
+    default: site
+
+outputs:
+  site:
+    description: Absolute path to the preview directory to upload
+    value: ${{ steps.preview.outputs.site }}
+  digest:
+    description: Path to digest.txt for the original pull request site
+    value: ${{ steps.preview.outputs.digest }}
+  summary:
+    description: Path to changes.json, empty if comparison failed
+    value: ${{ steps.preview.outputs.summary }}
+  status:
+    description: marked, plain or fallback
+    value: ${{ steps.preview.outputs.status }}
+
+runs:
+  using: composite
+  steps:
+    - id: preview
+      shell: bash
+      env:
+        PREVIEW_BUILD: ${{ inputs.build }}
+        PREVIEW_SITE: ${{ inputs.site }}
+      run: python3 -I "$GITHUB_ACTION_PATH/preview.py" "$PREVIEW_BUILD" "$PREVIEW_SITE"
