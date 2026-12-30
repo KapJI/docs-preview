@@ -17,17 +17,50 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv lock --check --script compare/compare.py
       - run: uv run --python 3.11 tests/test_compare.py
+      - run: uv run --python 3.11 tests/test_preview.py
       - name: Prepare two small sites
         run: |
           mkdir -p old new
           echo '<html><head></head><body><article class="md-content__inner"><h1>Page</h1><p>One</p></article></body></html>' > old/index.html
           sed 's/One/Two/' old/index.html > new/index.html
       - uses: ./compare
+        env:
+          UV_PYTHON: "3.10"
+          UV_EXCLUDE_NEWER: "2025-01-01"
+          UV_RESOLUTION: lowest
+          UV_PRERELEASE: allow
+          UV_FORK_STRATEGY: fewest
         with:
           old: old
           new: new
       - name: Check the summary
         run: |
           jq -e '.pages == [{"url": "/", "title": "Page", "status": "changed"}]' changes.json
+      - uses: ./preview
+        id: preview
+        if: github.event_name == 'pull_request'
+        with:
+          build: tests/build.sh
+      - name: Check the preview outputs
+        if: github.event_name == 'pull_request'
+        env:
+          SITE: ${{ steps.preview.outputs.site }}
+          DIGEST: ${{ steps.preview.outputs.digest }}
+          SUMMARY: ${{ steps.preview.outputs.summary }}
+          STATUS: ${{ steps.preview.outputs.status }}
+        run: |
+          grep -F "$GITHUB_SHA" "$SITE/index.html"
+          grep -Ex '[0-9a-f]{64}' "$DIGEST"
+          if [[ -n "$(git ls-tree HEAD^1 -- tests/build.sh)" ]]; then
+            test "$STATUS" = marked
+            grep -F "$(git rev-parse HEAD^1)" "$SITE/index.html"
+            jq -e '.pages[0].status == "changed"' "$SUMMARY"
+          else
+            # The first PR introducing the script has no base build.
+            test "$STATUS" = fallback
+            test -z "$SUMMARY"
+          fi
