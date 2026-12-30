@@ -7,6 +7,7 @@
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -76,7 +77,7 @@ def preview(script="build guide", site="docs/site", error=None):
 
 
 def test_marks_a_copy_and_hashes_the_original(checkout):
-    build = BUILD + "echo css > docs/site/Z.css"
+    build = 'cd "$GITHUB_WORKSPACE"\n' + BUILD + "echo css > docs/site/Z.css"
     root = checkout(build.replace("old", "new"), build)
     values = preview()
     original = root / "docs/site"
@@ -122,6 +123,31 @@ def test_missing_or_broken_base(checkout, old, depth):
     assert values["status"] == "fallback" and values["summary"] == ""
     assert Path(values["site"]) == root / "docs/site"
     assert Path(values["digest"]).is_file()
+
+
+def test_incomplete_base_is_rejected_even_if_build_tolerates_missing_files(checkout, monkeypatch, tmp_path):
+    build = BUILD.replace("cp version", "test ! -f version || cp version")
+    root = checkout(build, build)
+    # Simulate a successful checkout with a missing tracked file, as in a blobless clone.
+    template = tmp_path / "template"
+    (template / "hooks").mkdir(parents=True)
+    hook = template / "hooks/post-checkout"
+    hook.write_text("#!/bin/sh\nmv version ../missing-version\n")
+    hook.chmod(0o755)
+    monkeypatch.setenv("GIT_TEMPLATE_DIR", str(template))
+    values = preview()
+    assert values["status"] == "fallback" and values["summary"] == ""
+    assert (Path(values["site"]) / "version.txt").read_text() == "after"
+    assert Path(values["site"]) == root / "docs/site"
+
+
+def test_missing_uv_fails_before_building(checkout, monkeypatch, tmp_path):
+    root = checkout(BUILD)
+    for tool in ["git", "mkdir", "cp", "bash", "find", "sort", "xargs", "sha256sum", "sed", "cut"]:
+        (tmp_path / tool).symlink_to(shutil.which(tool))
+    monkeypatch.setenv("PATH", str(tmp_path))
+    preview(error="Install uv")
+    assert not (root / "docs").exists()
 
 
 def test_comparison_fails_after_writing_summary(checkout):

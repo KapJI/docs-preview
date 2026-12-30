@@ -46,9 +46,11 @@ jobs:
           if-no-files-found: error
 ```
 
-Replace `COMMIT` with a full commit SHA that includes `preview`. Use a Linux runner with the default `pull_request` checkout. Install `uv` and your project's build tools before the action.
+Replace `COMMIT` with a full commit SHA that includes `preview`. Use a Linux runner and the default `pull_request` merge commit. Fetch at least two commits of history and omit `filter` and `sparse-checkout` so the local clone has the files it needs to build the base. Install `uv` and any shared build tools before the action. If `uv` is missing, the step fails before either build starts.
 
-Set `build` to the path of an executable script. Each revision runs its own script from its repository root. Use the current directory for paths inside the script because `GITHUB_WORKSPACE` still points to the pull request checkout during the base build.
+Set `build` to the path of an executable script. Each revision runs its own script with the working directory and `GITHUB_WORKSPACE` set to that revision's root.
+
+Prepare dependencies and generate any required files inside the script. The base starts in a fresh local clone, so it won't inherit `node_modules`, `.venv` or generated files from earlier steps. For example, run `npm ci` inside the script so each build uses its own lockfile. If the build needs submodules or Git LFS content, make sure the script can retrieve them in both checkouts.
 
 Set `site` to the output directory, or omit it for `site/`. Both inputs are relative to the repository root. The output directory must be absent or empty before the build and contain at least one HTML page afterwards. Use regular files and directories only. The action rejects symlinks in either input path and in the built site.
 
@@ -59,9 +61,11 @@ Set `site` to the output directory, or omit it for `site/`. Both inputs are rela
 | `summary` | Absolute path to [`changes.json`](#summary), or an empty string on fallback. |
 | `status` | `marked` for a copy with changes highlighted, `plain` for a successful comparison with no pages to mark, or `fallback` if the comparison could not finish. |
 
-If the base revision lacks the script, the base build fails or the comparison fails, the action warns and returns the original pull request site. A failed pull request build, invalid site or digest failure stops the step.
+If the base checkout is incomplete, the base build fails or the comparison fails, the action warns and returns the original pull request site. This also happens when the pull request introduces the build script. A failed pull request build, invalid pull request site or digest failure stops the step.
 
-A `plain` preview can still have removed pages or changed assets. To skip unchanged deployments, compare the digest with your published build. The digest is the SHA-256 of the `sha256sum` lines for all files sorted by path with `LC_ALL=C`. Paths always start with `site/`, even for a custom output directory.
+To check whether the pull request changes the built docs, compare `digest.txt` with the digest of the unmarked base build. A `plain` preview can still have removed pages or changed assets. The digest is the SHA-256 of the `sha256sum` lines for all files sorted by path with `LC_ALL=C`. Paths always start with `site/`, even for a custom output directory.
+
+To skip redeploying an identical preview, hash the directory returned by `steps.preview.outputs.site` and compare it with the last deployed preview. A retry can replace a fallback with highlighted changes while `digest.txt` stays the same. Even two `marked` previews can show different highlights if the base changes.
 
 ## Compare
 

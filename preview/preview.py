@@ -42,7 +42,7 @@ def build(root, script, site):
     folder = checked_path(root, site)
     if folder.exists() and any(folder.iterdir()):
         raise ValueError(f"The build needs an empty output directory: {folder}")
-    subprocess.run([executable], cwd=root, check=True)
+    subprocess.run([executable], cwd=root, env={**os.environ, "GITHUB_WORKSPACE": str(root)}, check=True)
     folder = checked_path(root, site)
     has_html = False
     pending = [folder]
@@ -82,6 +82,8 @@ def compare(old, new, summary):
 
 
 def main(script, site):
+    if not shutil.which("uv"):
+        raise ValueError("Install uv before running preview, for example with astral-sh/setup-uv.")
     root = Path(os.environ["GITHUB_WORKSPACE"]).resolve()
     os.chdir(root)
     parent = base_commit()
@@ -100,6 +102,9 @@ def main(script, site):
         # A local clone leaves no worktree registration in the caller's repository.
         subprocess.run(["git", "clone", "--quiet", "--shared", "--no-checkout", root, base], check=True)
         subprocess.run(["git", "checkout", "--quiet", "--detach", parent], cwd=base, check=True)
+        # Git can report success even when a partial clone lacks blobs for the base.
+        if subprocess.check_output(["git", "status", "--porcelain"], cwd=base):
+            raise ValueError("Incomplete or modified base checkout. Use checkout without filter or sparse-checkout.")
         stage = "Building the base"
         old = build(base, script, site)
         stage = "Copying the pull request site"
