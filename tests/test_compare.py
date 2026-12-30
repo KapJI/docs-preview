@@ -55,6 +55,14 @@ def plain(text):
     return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", text)).strip()
 
 
+def lines(text):
+    """Each line of the code block with how it is marked."""
+    return [
+        ("added" if "docs-preview-added" in line.get("class", "") else line.tag, line.text_content())
+        for line in html.fromstring(text).xpath("//code/*")
+    ]
+
+
 def test_lists_changed_added_and_removed_pages(tmp_path):
     same = "<h1>Same</h1><p>Text</p>"
     summary = run(
@@ -98,14 +106,17 @@ def test_marks_changed_lines_of_a_code_block(tmp_path):
         "<p>Run:</p>" + code("uv sync\nuv run old --flag  x\nls"),
         "<p>Run:</p>" + code("uv sync\nuv run new --flag  x\nls"),
     )
-    assert 'data-copy="uv sync\nuv run new --flag  x\nls"' in result
-    assert "<del>uv run old --flag  x\n</del><ins>uv run new --flag  x\n</ins>" in result
-    assert plain(result).count("uv sync") == 1
+    assert lines(result) == [
+        ("span", "uv sync\n"),
+        ("del", "uv run old --flag  x\n"),
+        ("added", "uv run new --flag  x\n"),
+        ("span", "ls\n"),
+    ]
 
 
 def test_marks_a_changed_indent(tmp_path):
     result = marked(tmp_path, code("if x:\n    y"), code("if x:\n        y"))
-    assert "<del>    y\n</del><ins>        y\n</ins>" in result
+    assert lines(result) == [("span", "if x:\n"), ("del", "    y\n"), ("added", "        y\n")]
 
 
 def test_keeps_the_name_of_a_page_that_ends_in_index(tmp_path):
@@ -213,14 +224,30 @@ def test_marks_changes_without_new_words(tmp_path, old, new, mark):
 def test_marks_a_new_code_block_as_new(tmp_path):
     result = marked(tmp_path, code("docker run a"), code("docker run a -v") + code("podman run b", 1))
     assert result.count("<del>docker run a") == 1
-    assert result.count("docs-preview-added") == 1
+    assert result.count("highlight docs-preview-added") == 1
 
 
 def test_keeps_the_file_name_of_a_code_block(tmp_path):
     block = '<div class="highlight"><span class="filename">x.py</span><pre><code>a = {}\nb = 2\n</code></pre></div>'
     result = marked(tmp_path, block.format(1), block.format(3))
     assert '<span class="filename">x.py</span>' in result
-    assert "<ins>a = 3\n</ins>" in result
+    assert lines(result) == [("del", "a = 1\n"), ("added", "a = 3\n"), ("span", "b = 2\n")]
+
+
+def test_keeps_the_markup_that_the_copy_button_uses(tmp_path):
+    block = (
+        '<div data-copy="echo custom"><div class="language-python no-copy annotate highlight"><pre><code>'
+        '<span id="__span-0-1">print({}) <span class="c1"># (1)!</span>\n</span></code></pre></div></div>'
+    )
+    result = marked(tmp_path, block.format(1), block.format(2))
+    assert result.count("data-copy") == 1
+    assert 'class="language-python no-copy annotate highlight docs-preview-code"' in result
+    assert '<span class="c1"># (1)!</span>' in result
+
+
+def test_marks_lines_added_or_removed_at_the_end_of_a_block(tmp_path):
+    assert lines(marked(tmp_path / "a", code("a\nb"), code("a\nb\nc")))[2:] == [("added", "c\n")]
+    assert lines(marked(tmp_path / "b", code("a\nb\nc"), code("a\nb")))[2:] == [("del", "c\n")]
 
 
 def test_marks_only_the_new_column_of_a_table(tmp_path):

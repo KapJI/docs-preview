@@ -95,9 +95,13 @@ def is_code(element):
     return element.tag == "pre" or (element.tag == "div" and has_class(element, "highlight"))
 
 
-def code_text(element):
+def code_of(element):
     # With line numbers, the last code element is the code itself.
-    return (element.xpath(".//code") or [element])[-1].text_content().rstrip("\n")
+    return (element.xpath(".//code") or [element])[-1]
+
+
+def code_text(element):
+    return code_of(element).text_content().rstrip("\n")
 
 
 def file_name(element):
@@ -188,7 +192,7 @@ def mark(old, new):
         if code_text(old) == code_text(new):
             add_class(new, "docs-preview-format")
         else:
-            replace(new, line_diff(old, new))
+            mark_lines(old, new)
         return
     if shell(old) != shell(new) and new.tag != "article":
         add_class(new, "docs-preview-format")
@@ -315,33 +319,38 @@ def mark_words(old, new):
         add_class(new, "docs-preview-format")
 
 
-def line_diff(old, new):
-    """One code block that shows the lines removed from old and added in new."""
+def mark_lines(old, new):
+    """Mark lines inside new, so that the theme still treats it as its own block."""
+    code = code_of(new)
     before, after = code_text(old).split("\n"), code_text(new).split("\n")
-    code = html.Element("code")
+    spans = code.xpath('./span[starts-with(@id, "__span")]')
+    if [span.text_content().rstrip("\n") for span in spans[: len(after)]] != after:
+        # Not one element for each line, so the colours can't be kept.
+        spans = []
+        for line in after:
+            span = html.Element("span")
+            span.text = line + "\n"
+            spans.append(span)
+        for part in list(code):
+            code.remove(part)
+        code.text = None
+        code.extend(spans)
+    for numbers in new.xpath('.//td[contains(@class, "linenos")]'):
+        # The column has no numbers for the removed lines.
+        numbers.drop_tree()
     for kind, a, b, c, d in SequenceMatcher(None, before, after, autojunk=False).get_opcodes():
         if kind == "equal":
-            lines = [("span", line) for line in after[c:d]]
-        else:
-            lines = [("del", line) for line in before[a:b]] + [("ins", line) for line in after[c:d]]
-        for tag, text in lines:
-            line = html.Element(tag)
-            line.text = text + "\n"
-            code.append(line)
-    block = html.Element("div")
-    block.set("class", "highlight docs-preview-code")
-    # The theme's copy button takes this instead of the removed and added lines.
-    copied = new.xpath("descendant-or-self::*/@data-copy")
-    block.set("data-copy", copied[0] if copied else code_text(new))
-    if file_name(new):
-        name = html.Element("span")
-        name.set("class", "filename")
-        name.text = file_name(new)
-        block.append(name)
-    pre = html.Element("pre")
-    pre.append(code)
-    block.append(pre)
-    return block
+            continue
+        for span in spans[c:d]:
+            add_class(span, "docs-preview-added")
+        for line in before[a:b]:
+            removed = html.Element("del")
+            removed.text = line + "\n"
+            if c < len(after):
+                spans[c].addprevious(removed)
+            else:
+                code.append(removed)
+    add_class(new, "docs-preview-code")
 
 
 def compare_articles(old, new):
