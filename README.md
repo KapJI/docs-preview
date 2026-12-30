@@ -2,6 +2,8 @@
 
 GitHub Actions for previews of documentation sites built with [Zensical](https://zensical.org/).
 
+![The cgt-calc.uk preview lists two changed pages and shows new wording in green beside the old wording struck through in red.](docs/compare.png)
+
 ## Compare
 
 `KapJI/docs-preview/compare` marks what a pull request changes in the built site:
