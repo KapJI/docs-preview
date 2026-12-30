@@ -95,9 +95,13 @@ def is_code(element):
     return element.tag == "pre" or (element.tag == "div" and has_class(element, "highlight"))
 
 
-def code_text(element):
+def code_of(element):
     # With line numbers, the last code element is the code itself.
-    return (element.xpath(".//code") or [element])[-1].text_content().rstrip("\n")
+    return (element.xpath(".//code") or [element])[-1]
+
+
+def code_text(element):
+    return code_of(element).text_content().rstrip("\n")
 
 
 def file_name(element):
@@ -112,7 +116,8 @@ def key(element):
     for code in [e for e in element.iterdescendants("div", "pre") if is_code(e)]:
         if code.getparent() is not None:
             text = html.Element("code")
-            text.text = repr(key(code))
+            # Encoded, so that its spaces stay significant.
+            text.text = repr(key(code)).encode().hex()
             replace(code, text)
     # A new theme version can change the icon of every button.
     for button in element.xpath('.//a[contains(@class, "md-content__button")]'):
@@ -187,7 +192,7 @@ def mark(old, new):
         if code_text(old) == code_text(new):
             add_class(new, "docs-preview-format")
         else:
-            replace(new, line_diff(old, new))
+            mark_lines(old, new)
         return
     if shell(old) != shell(new) and new.tag != "article":
         add_class(new, "docs-preview-format")
@@ -314,30 +319,75 @@ def mark_words(old, new):
         add_class(new, "docs-preview-format")
 
 
-def line_diff(old, new):
-    """One code block that shows the lines removed from old and added in new."""
+def split_lines(code):
+    """The content of code as one span for each line, with its colours."""
+    lines, path = [], []
+
+    def add_line():
+        lines.append(html.Element("span"))
+        # An element that goes on after the line break opens again.
+        path[:] = [lines[-1], *(html.Element(part.tag, {"class": part.get("class", "")}) for part in path[1:])]
+        for parent, child in zip(path, path[1:]):
+            parent.append(child)
+
+    def add_text(text):
+        for number, piece in enumerate((text or "").split("\n")):
+            if number:
+                add_piece("\n")
+                add_line()
+            add_piece(piece)
+
+    def add_piece(text):
+        if len(path[-1]):
+            path[-1][-1].tail = (path[-1][-1].tail or "") + text
+        else:
+            path[-1].text = (path[-1].text or "") + text
+
+    def add_content(element):
+        add_text(element.text)
+        for child in element:
+            part = html.Element(child.tag, dict(child.attrib))
+            path[-1].append(part)
+            path.append(part)
+            add_content(child)
+            path.pop()
+            add_text(child.tail)
+
+    add_line()
+    add_content(code)
+    if not lines[-1].text_content():
+        lines.pop()
+    return lines
+
+
+def mark_lines(old, new):
+    """Mark lines inside new, so that the theme still treats it as its own block."""
+    code = code_of(new)
     before, after = code_text(old).split("\n"), code_text(new).split("\n")
-    code = html.Element("code")
+    # The theme can be set up to put each line in a span with an id.
+    spans = code.xpath("./span[@id]")
+    if [span.text_content().rstrip("\n") for span in spans[: len(after)]] != after:
+        spans = split_lines(code)
+        for part in list(code):
+            code.remove(part)
+        code.text = None
+        code.extend(spans)
+    for numbers in new.xpath('.//td[contains(@class, "linenos")]'):
+        # The column has no numbers for the removed lines.
+        numbers.drop_tree()
     for kind, a, b, c, d in SequenceMatcher(None, before, after, autojunk=False).get_opcodes():
         if kind == "equal":
-            lines = [("span", line) for line in after[c:d]]
-        else:
-            lines = [("del", line) for line in before[a:b]] + [("ins", line) for line in after[c:d]]
-        for tag, text in lines:
-            line = html.Element(tag)
-            line.text = text + "\n"
-            code.append(line)
-    block = html.Element("div")
-    block.set("class", "highlight docs-preview-code")
-    if file_name(new):
-        name = html.Element("span")
-        name.set("class", "filename")
-        name.text = file_name(new)
-        block.append(name)
-    pre = html.Element("pre")
-    pre.append(code)
-    block.append(pre)
-    return block
+            continue
+        for span in spans[c:d]:
+            add_class(span, "docs-preview-added")
+        for line in before[a:b]:
+            removed = html.Element("del")
+            removed.text = line + "\n"
+            if c < len(after):
+                spans[c].addprevious(removed)
+            else:
+                code.append(removed)
+    add_class(new, "docs-preview-code")
 
 
 def compare_articles(old, new):
@@ -356,10 +406,12 @@ def compare_articles(old, new):
 
 
 def first(tree, path):
-    return next(iter(tree.xpath(path)), None)
+    return None if tree is None else next(iter(tree.xpath(path)), None)
 
 
 def title_of(tree):
+    if tree is None:
+        return ""
     heading = first(tree, f"{ARTICLE}//h1")
     if heading is None:
         return (tree.findtext(".//title") or "").strip()
@@ -367,10 +419,11 @@ def title_of(tree):
 
 
 def address(path):
-    return "/" + path.as_posix().removesuffix("index.html")
+    return "/" + (path.as_posix().removesuffix("index.html") if path.name == "index.html" else path.as_posix())
 
 
 def read(path):
+    """The page, or None if the file is empty."""
     return html.parse(path, html.HTMLParser(encoding="utf-8")).getroot()
 
 
@@ -385,15 +438,17 @@ def compare_sites(old_site, new_site):
     for path in sorted(path for path in new_files if path.suffix == ".html"):
         new = read(new_site / path)
         article = first(new, ARTICLE)
-        if article is None:
-            continue
         page = {"url": address(path), "title": title_of(new)}
         if path not in old_files:
-            pages.append(page | {"status": "added"})
+            if article is not None:
+                pages.append(page | {"status": "added"})
             continue
         old = read(old_site / path)
         old_article = first(old, ARTICLE)
-        if old_article is None:
+        if old_article is None or article is None:
+            # There is nothing to compare, but gaining or losing it is a change.
+            if old_article is not article:
+                pages.append(page | {"status": "changed"})
             continue
         changes = compare_articles(old_article, article)
         if changes is not None:
