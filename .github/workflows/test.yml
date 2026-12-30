@@ -28,4 +28,6 @@ jobs:
         with:
           old: old
           new: new
-      - run: jq -e '.pages == [{"url": "/", "title": "Page", "status": "changed"}]' changes.json
+      - name: Check the summary
+        run: |
+          jq -e '.pages == [{"url": "/", "title": "Page", "status": "changed"}]' changes.json
