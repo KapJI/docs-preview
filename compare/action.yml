@@ -1,0 +1,23 @@
+name: Compare docs
+description: Mark what a pull request changes in a Zensical site. Needs uv, and no secrets.
+
+inputs:
+  old:
+    description: Folder with the site built from the base branch
+    required: true
+  new:
+    description: Folder with the site built from the pull request, changed in place
+    required: true
+  summary:
+    description: JSON file to write the list of changed pages to
+    default: changes.json
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        OLD: ${{ inputs.old }}
+        NEW: ${{ inputs.new }}
+        SUMMARY: ${{ inputs.summary }}
+      run: uv run --locked --script "$GITHUB_ACTION_PATH/compare.py" --old "$OLD" --new "$NEW" --summary "$SUMMARY"
