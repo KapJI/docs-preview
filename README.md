@@ -50,7 +50,9 @@ jobs:
 
 Replace `COMMIT` with a full commit SHA that includes `preview`. Use a Linux runner and the default `pull_request` merge commit. Fetch at least two commits of history and omit `filter` and `sparse-checkout` so the local clone has the files it needs to build the base. Install `uv` and any shared build tools before the action. If `uv` is missing, the step fails before either build starts.
 
-Set `build` to the path of an executable script. Each revision runs its own script with the working directory and `GITHUB_WORKSPACE` set to that revision's root. Only the pull request build writes to the workflow's `GITHUB_ENV`, `GITHUB_PATH`, `GITHUB_OUTPUT` and `GITHUB_STEP_SUMMARY` files. The base build gets separate, empty files.
+Set `build` to the path of an executable script. Each revision runs its own script with the working directory and `GITHUB_WORKSPACE` set to that revision's root.
+
+Each build gets a private `GITHUB_OUTPUT` file. The action exposes only the four outputs listed below. If your script needs to pass a value to a later step, write it to `GITHUB_ENV`. Only the pull request build's writes to `GITHUB_ENV`, `GITHUB_PATH` and `GITHUB_STEP_SUMMARY` reach the workflow.
 
 Prepare dependencies, initialize any required submodules and generate files inside the script. The base starts in a fresh local clone, so it won't inherit `node_modules`, `.venv` or generated files from earlier steps. For example, run `npm ci` inside the script so each build uses its own lockfile.
 

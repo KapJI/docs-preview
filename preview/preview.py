@@ -46,11 +46,14 @@ def build(root, script, site, *, command_dir=None):
     env = {**os.environ, "GITHUB_WORKSPACE": str(root)}
     if command_dir is not None:
         # Only the pull request build should affect later workflow steps.
-        for name in ("GITHUB_ENV", "GITHUB_PATH", "GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY"):
+        for name in ("GITHUB_ENV", "GITHUB_PATH", "GITHUB_STEP_SUMMARY"):
             path = command_dir / name
             path.touch()
             env[name] = str(path)
-    subprocess.run([executable], cwd=root, env=env, check=True)
+    # An unfinished output from either build would corrupt the action's own outputs.
+    with tempfile.NamedTemporaryFile(dir=os.environ["RUNNER_TEMP"]) as output:
+        env["GITHUB_OUTPUT"] = output.name
+        subprocess.run([executable], cwd=root, env=env, check=True)
     folder = checked_path(root, site)
     has_html = False
     pending = [folder]

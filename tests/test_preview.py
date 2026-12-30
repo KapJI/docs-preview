@@ -129,19 +129,22 @@ def test_uv_settings_apply_only_to_project_builds(checkout, monkeypatch):
     assert preview()["status"] == "marked"
 
 
-def test_only_pr_build_writes_workflow_files(checkout, monkeypatch, tmp_path):
+@pytest.mark.parametrize("output", ["version=old\n", "version=old", "version<<EOF\nold\n"])
+def test_build_outputs_are_private_and_only_pr_updates_workflow(checkout, monkeypatch, tmp_path, output):
     for name in ("GITHUB_ENV", "GITHUB_PATH", "GITHUB_STEP_SUMMARY"):
         monkeypatch.setenv(name, str(tmp_path / name))
     build = f"""{BUILD}
 echo "VERSION=old" >> "$GITHUB_ENV"
 echo "/tools/old" >> "$GITHUB_PATH"
-echo "version=old" >> "$GITHUB_OUTPUT"
+test ! -s "$GITHUB_OUTPUT"
+printf '%s' '{output}' >> "$GITHUB_OUTPUT"
 echo "Built old" >> "$GITHUB_STEP_SUMMARY"
 """
     checkout(build.replace("old", "new"), build)
     values = preview()
     assert values["status"] == "marked"
-    assert values["version"] == "new"
+    assert set(values) == {"site", "digest", "summary", "status"}
+    assert (Path(values["site"]) / "index.html").is_file()
     assert (tmp_path / "GITHUB_ENV").read_text() == "VERSION=new\n"
     assert (tmp_path / "GITHUB_PATH").read_text() == "/tools/new\n"
     assert (tmp_path / "GITHUB_STEP_SUMMARY").read_text() == "Built new\n"
