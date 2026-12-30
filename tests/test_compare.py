@@ -245,6 +245,30 @@ def test_keeps_the_markup_that_the_copy_button_uses(tmp_path):
     assert '<span class="c1"># (1)!</span>' in result
 
 
+@pytest.mark.parametrize("line", ['<span id="line-0-{}">{}\n</span>', "{1}\n"])
+def test_keeps_the_colours_for_any_line_span_setting(tmp_path, line):
+    def block(value):
+        body = line.format(1, f'<b class="n">a</b> = {value} <b class="c1"># (1)!</b>') + line.format(2, "b")
+        return f'<div class="highlight"><pre><code>{body}</code></pre></div>'
+
+    result = marked(tmp_path, block(1), block(2))
+    assert lines(result) == [("del", "a = 1 # (1)!\n"), ("added", "a = 2 # (1)!\n"), ("span", "b\n")]
+    assert '<b class="n">a</b> = 2 <b class="c1"># (1)!</b>' in result
+
+
+def test_keeps_the_colour_of_text_over_several_lines(tmp_path):
+    block = '<div class="highlight"><pre><code><b class="s">"""one\n{}\nend"""</b>\nb\n</code></pre></div>'
+    result = marked(tmp_path, block.format("old"), block.format("new"))
+    assert lines(result) == [
+        ("span", '"""one\n'),
+        ("del", "old\n"),
+        ("added", "new\n"),
+        ("span", 'end"""\n'),
+        ("span", "b\n"),
+    ]
+    assert '<b class="s">new\n</b>' in result
+
+
 def test_marks_lines_added_or_removed_at_the_end_of_a_block(tmp_path):
     assert lines(marked(tmp_path / "a", code("a\nb"), code("a\nb\nc")))[2:] == [("added", "c\n")]
     assert lines(marked(tmp_path / "b", code("a\nb\nc"), code("a\nb")))[2:] == [("del", "c\n")]

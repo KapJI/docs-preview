@@ -319,18 +319,55 @@ def mark_words(old, new):
         add_class(new, "docs-preview-format")
 
 
+def split_lines(code):
+    """The content of code as one span for each line, with its colours."""
+    lines, path = [], []
+
+    def add_line():
+        lines.append(html.Element("span"))
+        # An element that goes on after the line break opens again.
+        path[:] = [lines[-1], *(html.Element(part.tag, {"class": part.get("class", "")}) for part in path[1:])]
+        for parent, child in zip(path, path[1:]):
+            parent.append(child)
+
+    def add_text(text):
+        for number, piece in enumerate((text or "").split("\n")):
+            if number:
+                add_piece("\n")
+                add_line()
+            add_piece(piece)
+
+    def add_piece(text):
+        if len(path[-1]):
+            path[-1][-1].tail = (path[-1][-1].tail or "") + text
+        else:
+            path[-1].text = (path[-1].text or "") + text
+
+    def add_content(element):
+        add_text(element.text)
+        for child in element:
+            part = html.Element(child.tag, dict(child.attrib))
+            path[-1].append(part)
+            path.append(part)
+            add_content(child)
+            path.pop()
+            add_text(child.tail)
+
+    add_line()
+    add_content(code)
+    if not lines[-1].text_content():
+        lines.pop()
+    return lines
+
+
 def mark_lines(old, new):
     """Mark lines inside new, so that the theme still treats it as its own block."""
     code = code_of(new)
     before, after = code_text(old).split("\n"), code_text(new).split("\n")
-    spans = code.xpath('./span[starts-with(@id, "__span")]')
+    # The theme can be set up to put each line in a span with an id.
+    spans = code.xpath("./span[@id]")
     if [span.text_content().rstrip("\n") for span in spans[: len(after)]] != after:
-        # Not one element for each line, so the colours can't be kept.
-        spans = []
-        for line in after:
-            span = html.Element("span")
-            span.text = line + "\n"
-            spans.append(span)
+        spans = split_lines(code)
         for part in list(code):
             code.remove(part)
         code.text = None
