@@ -36,14 +36,21 @@ def checked_path(root, name):
     return current
 
 
-def build(root, script, site):
+def build(root, script, site, *, command_dir=None):
     executable = checked_path(root, script)
     if not executable.is_file() or not os.access(executable, os.X_OK):
         raise ValueError(f"Expected an executable build script: {executable}")
     folder = checked_path(root, site)
     if folder.exists() and any(folder.iterdir()):
         raise ValueError(f"The build needs an empty output directory: {folder}")
-    subprocess.run([executable], cwd=root, env={**os.environ, "GITHUB_WORKSPACE": str(root)}, check=True)
+    env = {**os.environ, "GITHUB_WORKSPACE": str(root)}
+    if command_dir is not None:
+        # Only the pull request build should affect later workflow steps.
+        for name in ("GITHUB_ENV", "GITHUB_PATH", "GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY"):
+            path = command_dir / name
+            path.touch()
+            env[name] = str(path)
+    subprocess.run([executable], cwd=root, env=env, check=True)
     folder = checked_path(root, site)
     has_html = False
     pending = [folder]
@@ -73,7 +80,7 @@ def write_digest(site, digest):
 
 def compare(old, new, summary):
     subprocess.run(
-        ["uv", "run", "--locked", "--script", COMPARE, "--old", old, "--new", new, "--summary", summary],
+        ["uv", "run", "--frozen", "--script", COMPARE, "--old", old, "--new", new, "--summary", summary],
         env={k: v for k, v in os.environ.items() if k not in ("UV_PYTHON", "UV_EXCLUDE_NEWER")},
         check=True,
     )
@@ -103,7 +110,9 @@ def main(script, site):
             raise ValueError("Missing first parent. Set fetch-depth: 2 on actions/checkout.")
         # A local clone leaves no worktree registration in the caller's repository.
         subprocess.run(["git", "clone", "--quiet", "--shared", "--no-checkout", root, base], check=True)
-        # The local clone's origin may have only LFS pointers.
+        # Resolve relative submodule URLs against GitHub without copying checkout credentials.
+        origin = f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}.git"
+        subprocess.run(["git", "remote", "set-url", "origin", origin], cwd=base, check=True)
         subprocess.run(
             ["git", "checkout", "--quiet", "--detach", parent],
             cwd=base,
@@ -111,10 +120,10 @@ def main(script, site):
             check=True,
         )
         # Git can report success even when a partial clone lacks blobs for the base.
-        if subprocess.check_output(["git", "status", "--porcelain"], cwd=base):
-            raise ValueError("Incomplete or modified base checkout. Use checkout without filter or sparse-checkout.")
+        if subprocess.check_output(["git", "ls-files", "--deleted"], cwd=base):
+            raise ValueError("Tracked files are missing from the base. Use checkout without filter or sparse-checkout.")
         stage = "Building the base"
-        old = build(base, script, site)
+        old = build(base, script, site, command_dir=temp)
         stage = "Copying the pull request site"
         shutil.copytree(original, marked)
         stage = "Comparing the sites"

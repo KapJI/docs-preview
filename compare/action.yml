@@ -22,4 +22,4 @@ runs:
         SUMMARY: ${{ inputs.summary }}
       run: |
         unset UV_PYTHON UV_EXCLUDE_NEWER
-        uv run --locked --script "$GITHUB_ACTION_PATH/compare.py" --old "$OLD" --new "$NEW" --summary "$SUMMARY"
+        uv run --frozen --script "$GITHUB_ACTION_PATH/compare.py" --old "$OLD" --new "$NEW" --summary "$SUMMARY"

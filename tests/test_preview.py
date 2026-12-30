@@ -54,6 +54,8 @@ def checkout(tmp_path, monkeypatch):
         git(root, "checkout", "-q", "--detach")
         monkeypatch.setenv("GITHUB_EVENT_NAME", "pull_request")
         monkeypatch.setenv("GITHUB_REF", "refs/pull/1/merge")
+        monkeypatch.setenv("GITHUB_SERVER_URL", "https://git.example.org")
+        monkeypatch.setenv("GITHUB_REPOSITORY", "org/docs")
         monkeypatch.setenv("GITHUB_SHA", git(root, "rev-parse", "HEAD"))
         monkeypatch.setenv("GITHUB_WORKSPACE", str(root))
         monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "outputs"))
@@ -119,8 +121,48 @@ def test_plain_site_can_have_changes(checkout, old, new, removed, files):
 def test_uv_settings_apply_only_to_project_builds(checkout, monkeypatch):
     monkeypatch.setenv("UV_PYTHON", "3.10")
     monkeypatch.setenv("UV_EXCLUDE_NEWER", "2025-01-01")
+    monkeypatch.setenv("UV_RESOLUTION", "lowest")
+    monkeypatch.setenv("UV_PRERELEASE", "allow")
+    monkeypatch.setenv("UV_FORK_STRATEGY", "fewest")
     build = 'test "$UV_PYTHON" = 3.10\ntest "$UV_EXCLUDE_NEWER" = 2025-01-01\n' + BUILD
     checkout(build.replace("old", "new"), build)
+    assert preview()["status"] == "marked"
+
+
+def test_only_pr_build_writes_workflow_files(checkout, monkeypatch, tmp_path):
+    for name in ("GITHUB_ENV", "GITHUB_PATH", "GITHUB_STEP_SUMMARY"):
+        monkeypatch.setenv(name, str(tmp_path / name))
+    build = f"""{BUILD}
+echo "VERSION=old" >> "$GITHUB_ENV"
+echo "/tools/old" >> "$GITHUB_PATH"
+echo "version=old" >> "$GITHUB_OUTPUT"
+echo "Built old" >> "$GITHUB_STEP_SUMMARY"
+"""
+    checkout(build.replace("old", "new"), build)
+    values = preview()
+    assert values["status"] == "marked"
+    assert values["version"] == "new"
+    assert (tmp_path / "GITHUB_ENV").read_text() == "VERSION=new\n"
+    assert (tmp_path / "GITHUB_PATH").read_text() == "/tools/new\n"
+    assert (tmp_path / "GITHUB_STEP_SUMMARY").read_text() == "Built new\n"
+
+
+def test_base_origin_uses_the_repository_url_without_checkout_credentials(checkout):
+    old = 'test "$(git remote get-url origin)" = https://git.example.org/org/docs.git\n' + BUILD
+    root = checkout(BUILD.replace("old", "new"), old)
+    origin = "https://user:example@git.example.org/org/docs.git"
+    git(root, "remote", "set-url", "origin", origin)
+    assert preview()["status"] == "marked"
+    assert git(root, "remote", "get-url", "origin") == origin
+
+
+def test_line_ending_mismatch_does_not_hide_changes(checkout, tmp_path, monkeypatch):
+    (tmp_path / "source/page.md").write_bytes(b"Page\r\n")
+    checkout(BUILD.replace("old", "new"))
+    # Apply the rule after committing so Git doesn't normalize the test file on add.
+    (tmp_path / "git").mkdir()
+    (tmp_path / "git/attributes").write_text("*.md text eol=lf\n")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     assert preview()["status"] == "marked"
 
 

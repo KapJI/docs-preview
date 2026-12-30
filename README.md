@@ -15,7 +15,7 @@ The actions compare the main content of each page. A changed style or menu is no
 
 Serve the whole preview site from the root of its domain. Keep deployment credentials in a separate workflow. Both actions run without secrets.
 
-Both actions use `uv` to run the comparator with its own Python requirement and locked dependencies. They unset `UV_PYTHON` and `UV_EXCLUDE_NEWER` only for that command. Your build scripts keep both settings.
+Both actions use `uv run --frozen` to run the comparator with its own Python requirement and the dependencies in [its lockfile](compare/compare.py.lock). Your project's resolver settings apply to your builds. The actions unset `UV_PYTHON` and `UV_EXCLUDE_NEWER` only for the comparison.
 
 ## Preview
 
@@ -50,11 +50,11 @@ jobs:
 
 Replace `COMMIT` with a full commit SHA that includes `preview`. Use a Linux runner and the default `pull_request` merge commit. Fetch at least two commits of history and omit `filter` and `sparse-checkout` so the local clone has the files it needs to build the base. Install `uv` and any shared build tools before the action. If `uv` is missing, the step fails before either build starts.
 
-Set `build` to the path of an executable script. Each revision runs its own script with the working directory and `GITHUB_WORKSPACE` set to that revision's root.
+Set `build` to the path of an executable script. Each revision runs its own script with the working directory and `GITHUB_WORKSPACE` set to that revision's root. Only the pull request build writes to the workflow's `GITHUB_ENV`, `GITHUB_PATH`, `GITHUB_OUTPUT` and `GITHUB_STEP_SUMMARY` files. The base build gets separate, empty files.
 
 Prepare dependencies, initialize any required submodules and generate files inside the script. The base starts in a fresh local clone, so it won't inherit `node_modules`, `.venv` or generated files from earlier steps. For example, run `npm ci` inside the script so each build uses its own lockfile.
 
-The base checkout leaves Git LFS files as pointers because its `origin` is the local pull request checkout. If your docs need those files, set `LFS_URL` to your repository's public LFS endpoint and run `git -c lfs.url="$LFS_URL" lfs pull` in the build script before building either revision.
+The base clone uses the GitHub repository URL as `origin` so relative submodule URLs resolve against the same repository. It leaves Git LFS files as pointers. If your docs need those files, run `git lfs pull` in the build script. The action doesn't copy checkout credentials, so private submodules and LFS objects that require authentication may be unavailable.
 
 Set `site` to the output directory, or omit it for `site/`. Both inputs are relative to the repository root. The output directory must be absent or empty before the build and contain at least one HTML page afterwards. Use regular files and directories only. The action rejects symlinks in either input path and in the built site.
 
@@ -101,9 +101,10 @@ Replace `COMMIT` with a full commit SHA. The action changes the `new` folder, so
 
 ## Development
 
-Run both test suites with [uv](https://docs.astral.sh/uv/).
+Use [uv](https://docs.astral.sh/uv/) to check that the lockfile matches the comparator and run both test suites.
 
 ```sh
+uv lock --check --script compare/compare.py
 uv run tests/test_compare.py
 uv run tests/test_preview.py
 ```
